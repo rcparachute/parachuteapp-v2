@@ -1,362 +1,430 @@
-"use client"
+"use client";
 
-import { useEffect, useState } from "react"
+import { useEffect, useState } from "react";
 
-const PARTICIPANTS_KEY = "contestParticipants"
-const CONTESTS_KEY = "contests"
-const PILOTS_KEY = "pilots"
-const SCORES_KEY = "scores"
+const STORAGE_KEY = "scores";
 
-export default function ScoringPage() {
-  const [contests, setContests] = useState<any[]>([])
-  const [participants, setParticipants] = useState<any[]>([])
-  const [pilots, setPilots] = useState<any[]>([])
+export default function ScorePage() {
+  const [contests, setContests] = useState<any[]>([]);
+  const [participants, setParticipants] = useState<any[]>([]);
+  const [pilots, setPilots] = useState<any[]>([]);
 
-  const [selectedContest, setSelectedContest] = useState<any>(null)
-  const [selectedParticipant, setSelectedParticipant] = useState<any>(null)
+  const [selectedContestId, setSelectedContestId] = useState("");
+  const [selectedParticipant, setSelectedParticipant] = useState<any>(null);
 
-  const [rounds, setRounds] = useState<any[]>([])
-  const [allScores, setAllScores] = useState<any>({})
+  const [rondes, setRondes] = useState<any[]>([]);
+
+  const [globalFaults, setGlobalFaults] = useState({
+    menselijk: true,
+    kombi: true,
+    gurtzeug: true,
+  });
 
   useEffect(() => {
-    const c = localStorage.getItem(CONTESTS_KEY)
-    const p = localStorage.getItem(PARTICIPANTS_KEY)
-    const pl = localStorage.getItem(PILOTS_KEY)
-    const s = localStorage.getItem(SCORES_KEY)
+    setContests(JSON.parse(localStorage.getItem("contests") || "[]"));
+    setParticipants(JSON.parse(localStorage.getItem("contestParticipants") || "[]"));
+    setPilots(JSON.parse(localStorage.getItem("pilots") || "[]"));
+  }, []);
 
-    if (c) setContests(JSON.parse(c))
-    if (p) setParticipants(JSON.parse(p))
-    if (pl) setPilots(JSON.parse(pl))
-    if (s) setAllScores(JSON.parse(s))
-  }, [])
-
-  function saveScores(data: any) {
-    setAllScores(data)
-    localStorage.setItem(SCORES_KEY, JSON.stringify(data))
-  }
+  const contest = contests.find(c => c.id === selectedContestId);
+  const deelnemers = participants.filter(p => p.contestId === selectedContestId);
 
   function getPilot(pilotId: string) {
-    return pilots.find(p => p.id === pilotId || p.ID === pilotId)
+    return pilots.find(p => p.ID === pilotId || p.id === pilotId);
   }
 
-  function getName(p: any) {
-    const pilot = getPilot(p.pilotId)
-    if (!pilot) return "-"
-    return `${pilot.Vorname || ""} ${pilot.Name || ""}`
-  }
+  useEffect(() => {
+    if (!selectedParticipant || !contest) return;
 
-  function getRoundsCount() {
-    if (!selectedContest) return 4
-    return selectedContest.type === "DM" ? 6 : 4
-  }
+    let all = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 
-  function clamp(val: number) {
-    if (val < 0) return 0
-    if (val > 500) return 500
-    return val
-  }
+    const bestaande = all.find(
+      (s: any) =>
+        s.participantId === selectedParticipant.id &&
+        s.contestId === contest.id
+    );
 
-  function calculateRound(r: any) {
-    let total = 0
-
-    if (!r.jumpExecuted) total += 2500
-    if (!r.canopyOpen) total += 1800
-    if (!r.freeFall) total += 500
-
-    if (r.landing === "Z") total += Number(r.landingValue || 0)
-    if (r.landing === "P") total += 700
-    if (r.landing === "A") total += 1200
-
-    if (r.circleTouch) total += 100
-    if (r.foreignHelp) total += 1200
-
-    return total
-  }
-
-  function selectParticipant(p: any) {
-    setSelectedParticipant(p)
-
-    const key = `${selectedContest.id}_${p.id}`
-
-    if (allScores[key]) {
-      setRounds(allScores[key])
-    } else {
-      const count = getRoundsCount()
-
-      setRounds(
-        Array.from({ length: count }, (_, i) => ({
-          round: i + 1,
-          jumpExecuted: true,
-          canopyOpen: true,
-          freeFall: true,
-          landing: "Z",
-          landingValue: 0,
-          circleTouch: false,
-          foreignHelp: false,
-          total: 0,
-        }))
-      )
-    }
-  }
-
-  function updateRound(i: number, field: string, value: any) {
-    const updated = [...rounds]
-
-    if (field === "landingValue") {
-      value = clamp(Number(value))
+    if (bestaande) {
+      setRondes(bestaande.rondes);
+      setGlobalFaults(bestaande.globalFaults || globalFaults);
+      return;
     }
 
-    updated[i][field] = value
-    updated[i].total = calculateRound(updated[i])
+    const aantal = contest.type === "DM" ? 6 : 4;
 
-    setRounds(updated)
+    const init = Array.from({ length: aantal }, () => ({
+      sprong: true,
+      scherm: true,
+      vrijeVal: true,
+      landingType: "Z",
+      landingWaarde: 0,
+      fremd: true,
+      kreis: true,
+      sleperId: "",
+      joker: false,
+      jokerLanding: 0,
+    }));
 
-    if (selectedParticipant) {
-      const key = `${selectedContest.id}_${selectedParticipant.id}`
-      saveScores({
-        ...allScores,
-        [key]: updated,
-      })
-    }
+    setRondes(init);
+  }, [selectedParticipant, contest]);
+
+  // SCORE BEREKENING
+  const berekenNormaal = (r: any) => {
+    let score = 0;
+
+    if (!r.sprong) score += 2500;
+    if (!r.scherm) score += 1800;
+    if (!r.vrijeVal) score += 500;
+
+    if (r.landingType === "A") score += 1200;
+    if (r.landingType === "P") score += 700;
+    if (r.landingType === "Z") score += Number(r.landingWaarde || 0);
+
+    if (!r.fremd) score += 1200;
+    if (!r.kreis) score += 100;
+
+    return score;
+  };
+
+  const berekenRonde = (r: any) => {
+    if (r.joker) return Number(r.jokerLanding || 0);
+    return berekenNormaal(r);
+  };
+
+  const rondeScores = rondes.map(berekenRonde);
+
+  const globalPenalty =
+    (!globalFaults.menselijk ? 150 : 0) +
+    (!globalFaults.kombi ? 150 : 0) +
+    (!globalFaults.gurtzeug ? 150 : 0);
+
+  const totaal =
+    rondeScores.reduce((a, b) => a + b, 0) + globalPenalty;
+
+  function saveScore() {
+    if (!selectedParticipant || !contest) return;
+
+    let all = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    const updated = [
+      ...all.filter(
+        (s: any) =>
+          !(
+            s.participantId === selectedParticipant.id &&
+            s.contestId === contest.id
+          )
+      ),
+      {
+        participantId: selectedParticipant.id,
+        contestId: contest.id,
+        rondes,
+        globalFaults,
+      },
+    ];
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    alert("Score opgeslagen");
   }
 
-  function totalScore() {
-    return rounds.reduce((sum, r) => sum + r.total, 0)
-  }
+  // STYLES (Excel look)
+  const cellLeft = {
+    border: "1px solid #ccc",
+    padding: "6px",
+    textAlign: "left" as const,
+  };
 
-  const filteredParticipants = participants.filter(
-    p => p.contestId === selectedContest?.id
-  )
+  const cellCenter = {
+    border: "1px solid #ccc",
+    padding: "6px",
+    textAlign: "center" as const,
+  };
 
   return (
-    <main style={page}>
+    <main style={{ padding: 20, maxWidth: 1200, margin: "auto" }}>
       <h1>Scorekaart</h1>
 
       {/* WEDSTRIJD */}
-      <div style={card}>
-        <h3>1. Kies wedstrijd</h3>
-
-        <select
-          style={select}
-          onChange={e =>
-            setSelectedContest(
-              contests.find(c => c.id === e.target.value)
-            )
-          }
-        >
-          <option value="">-- kies --</option>
-          {contests.map(c => (
-            <option key={c.id} value={c.id}>
-              {c.name} ({c.date}) [{c.type}]
-            </option>
-          ))}
-        </select>
-      </div>
+      <select
+        value={selectedContestId}
+        onChange={(e) => {
+          setSelectedContestId(e.target.value);
+          setSelectedParticipant(null);
+        }}
+      >
+        <option value="">-- kies wedstrijd --</option>
+        {contests.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name} ({c.date}) [{c.type}]
+          </option>
+        ))}
+      </select>
 
       {/* DEELNEMERS */}
-      {selectedContest && (
-        <div style={card}>
-          <h3>2. Kies deelnemer</h3>
-
-          {filteredParticipants.map(p => (
-            <button
-              key={p.id}
-              onClick={() => selectParticipant(p)}
-              style={btn}
+      <div style={{ marginTop: 20 }}>
+        {deelnemers.map((d) => {
+          const pilot = getPilot(d.pilotId);
+          return (
+            <div
+              key={d.id}
+              onClick={() => setSelectedParticipant(d)}
+              style={{
+                padding: 10,
+                border: "1px solid #ccc",
+                marginTop: 5,
+                cursor: "pointer",
+                background:
+                  selectedParticipant?.id === d.id
+                    ? "#e6f0ff"
+                    : "white",
+              }}
             >
-              #{p.startNr} — {getName(p)}
-            </button>
-          ))}
-        </div>
-      )}
+              {d.startNr} — {pilot?.Vorname} {pilot?.Name}
+            </div>
+          );
+        })}
+      </div>
 
-      {/* SCOREKAART */}
+      {/* SCORE */}
       {selectedParticipant && (
-        <div style={card}>
-          <h2>
-            {getName(selectedParticipant)} (#{selectedParticipant.startNr})
+        <>
+          <h2 style={{ marginTop: 20 }}>
+            {selectedParticipant.startNr} —{" "}
+            {getPilot(selectedParticipant.pilotId)?.Vorname}{" "}
+            {getPilot(selectedParticipant.pilotId)?.Name}
           </h2>
 
-          <table style={table}>
+          <button onClick={saveScore}>💾 Opslaan</button>
+
+          {/* GLOBAL */}
+          <div style={{ marginTop: 20 }}>
+            <label>
+              <input
+                type="checkbox"
+                checked={globalFaults.menselijk}
+                onChange={(e) =>
+                  setGlobalFaults({
+                    ...globalFaults,
+                    menselijk: e.target.checked,
+                  })
+                }
+              />{" "}
+              Menselijk
+            </label>
+
+            <label style={{ marginLeft: 20 }}>
+              <input
+                type="checkbox"
+                checked={globalFaults.kombi}
+                onChange={(e) =>
+                  setGlobalFaults({
+                    ...globalFaults,
+                    kombi: e.target.checked,
+                  })
+                }
+              />{" "}
+              Kombi
+            </label>
+
+            <label style={{ marginLeft: 20 }}>
+              <input
+                type="checkbox"
+                checked={globalFaults.gurtzeug}
+                onChange={(e) =>
+                  setGlobalFaults({
+                    ...globalFaults,
+                    gurtzeug: e.target.checked,
+                  })
+                }
+              />{" "}
+              Gurtzeug
+            </label>
+          </div>
+
+          {/* TABEL */}
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              marginTop: 20,
+              fontSize: 14,
+            }}
+          >
             <thead>
-              <tr>
-                <th>Onderdeel</th>
-                {rounds.map(r => (
-                  <th key={r.round}>{r.round}</th>
+              <tr style={{ background: "#f0f0f0" }}>
+                <th style={cellLeft}>Onderdeel</th>
+                {rondes.map((_, i) => (
+                  <th key={i} style={cellCenter}>
+                    {i + 1}
+                  </th>
                 ))}
               </tr>
             </thead>
 
             <tbody>
-              {/* Sprong */}
+              {/* SPRONG */}
               <tr>
-                <td>Sprong uitgevoerd</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
+                <td style={cellLeft}>Sprong uitgevoerd</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
                     <input
                       type="checkbox"
-                      checked={r.jumpExecuted}
-                      onChange={e =>
-                        updateRound(i, "jumpExecuted", e.target.checked)
-                      }
+                      checked={r.sprong}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].sprong = e.target.checked;
+                        setRondes(c);
+                      }}
                     />
                   </td>
                 ))}
               </tr>
 
-              {/* Scherm */}
+              {/* SCHERM */}
               <tr>
-                <td>Scherm geopend</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
+                <td style={cellLeft}>Scherm geopend</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
                     <input
                       type="checkbox"
-                      checked={r.canopyOpen}
-                      onChange={e =>
-                        updateRound(i, "canopyOpen", e.target.checked)
-                      }
+                      checked={r.scherm}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].scherm = e.target.checked;
+                        setRondes(c);
+                      }}
                     />
                   </td>
                 ))}
               </tr>
 
-              {/* Fall */}
+              {/* VRIJE VAL */}
               <tr>
-                <td>Vrije val zichtbaar</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
+                <td style={cellLeft}>Vrije val zichtbaar</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
                     <input
                       type="checkbox"
-                      checked={r.freeFall}
-                      onChange={e =>
-                        updateRound(i, "freeFall", e.target.checked)
-                      }
+                      checked={r.vrijeVal}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].vrijeVal = e.target.checked;
+                        setRondes(c);
+                      }}
                     />
                   </td>
                 ))}
               </tr>
 
-              {/* Landing */}
+              {/* LANDING */}
               <tr>
-                <td>Landing (A/P/Z)</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
+                <td style={cellLeft}>Landing (A/P/Z)</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
                     <select
-                      value={r.landing}
-                      onChange={e =>
-                        updateRound(i, "landing", e.target.value)
-                      }
+                      value={r.landingType}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].landingType = e.target.value;
+                        setRondes(c);
+                      }}
                     >
-                      <option value="Z">Z</option>
-                      <option value="P">P</option>
                       <option value="A">A</option>
+                      <option value="P">P</option>
+                      <option value="Z">Z</option>
                     </select>
                   </td>
                 ))}
               </tr>
 
-              {/* Waarde */}
+              {/* LANDING WAARDE */}
               <tr>
-                <td>Landing waarde</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
-                    {r.landing === "Z" ? (
+                <td style={cellLeft}>Landing waarde</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
+                    {r.landingType === "Z" && (
                       <input
                         type="number"
-                        min={0}
                         max={500}
-                        value={r.landingValue}
-                        onChange={e =>
-                          updateRound(i, "landingValue", e.target.value)
-                        }
-                        style={{ width: "60px" }}
+                        value={r.landingWaarde || 0}
+                        onChange={(e) => {
+                          const c = [...rondes];
+                          c[i].landingWaarde = Number(e.target.value);
+                          setRondes(c);
+                        }}
                       />
-                    ) : (
-                      "-"
                     )}
                   </td>
                 ))}
               </tr>
 
-              {/* Kreis */}
+              {/* FREMD */}
               <tr>
-                <td>Kreis betreden</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
+                <td style={cellLeft}>Fremd</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
                     <input
                       type="checkbox"
-                      checked={r.circleTouch}
-                      onChange={e =>
-                        updateRound(i, "circleTouch", e.target.checked)
-                      }
+                      checked={r.fremd}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].fremd = e.target.checked;
+                        setRondes(c);
+                      }}
                     />
                   </td>
                 ))}
               </tr>
 
-              {/* Fremd */}
+              {/* KREIS */}
               <tr>
-                <td>Fremdeingriff</td>
-                {rounds.map((r, i) => (
-                  <td key={i}>
+                <td style={cellLeft}>Kreis</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
                     <input
                       type="checkbox"
-                      checked={r.foreignHelp}
-                      onChange={e =>
-                        updateRound(i, "foreignHelp", e.target.checked)
-                      }
+                      checked={r.kreis}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].kreis = e.target.checked;
+                        setRondes(c);
+                      }}
                     />
                   </td>
                 ))}
               </tr>
 
-              {/* TOTAL */}
+              {/* SLEPER */}
               <tr>
-                <td><b>Ronde score</b></td>
-                {rounds.map((r, i) => (
-                  <td key={i}><b>{r.total}</b></td>
+                <td style={cellLeft}>Sleper (ID)</td>
+                {rondes.map((r, i) => (
+                  <td key={i} style={cellCenter}>
+                    <input
+                      value={r.sleperId || ""}
+                      onChange={(e) => {
+                        const c = [...rondes];
+                        c[i].sleperId = e.target.value;
+                        setRondes(c);
+                      }}
+                    />
+                  </td>
+                ))}
+              </tr>
+
+              {/* SCORE */}
+              <tr style={{ background: "#fafafa", fontWeight: "bold" }}>
+                <td style={cellLeft}>Ronde score</td>
+                {rondeScores.map((s, i) => (
+                  <td key={i} style={cellCenter}>
+                    {s}
+                  </td>
                 ))}
               </tr>
             </tbody>
           </table>
 
-          <h2 style={{ marginTop: "15px" }}>
-            Totaal: {totalScore()}
-          </h2>
-        </div>
+          <h2 style={{ marginTop: 20 }}>Totaal: {totaal}</h2>
+        </>
       )}
     </main>
-  )
-}
-
-/* STYLING */
-
-const page = {
-  padding: "30px",
-  background: "#eef1f5",
-  minHeight: "100vh",
-}
-
-const card = {
-  background: "white",
-  padding: "20px",
-  borderRadius: "10px",
-  marginBottom: "20px",
-}
-
-const select = {
-  padding: "8px",
-  width: "250px",
-}
-
-const btn = {
-  display: "block",
-  width: "100%",
-  marginBottom: "6px",
-  padding: "10px",
-}
-
-const table = {
-  width: "100%",
-  borderCollapse: "collapse",
+  );
 }
